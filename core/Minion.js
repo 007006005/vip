@@ -183,7 +183,7 @@ export class Minion {
               this.send(loginBuffer, true);
             });
             this.facebookBots = true;
-            this.useMassBoost();
+            this.useMassBoost = true;
           }
         }
         break;
@@ -195,7 +195,7 @@ export class Minion {
         break;
       case 103:
         this.facebookBots = true;
-        this.useMassBoost();
+        this.useMassBoost = true;
         manager.buyMassBoost(this.t, (massBoostBuffer) => {
           this.send(massBoostBuffer, true);
         });
