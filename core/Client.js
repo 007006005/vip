@@ -24,8 +24,8 @@ export default class Client {
   countInt;
   mousePackets;
   lastMouseAt;
-  constructor(ws) {
-    this.ws = ws;
+  constructor(wss) {
+    this.ws = wss;
     this.bots = [];
     this.userX = 0;
     this.userY = 0;
