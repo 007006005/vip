@@ -1,5 +1,5 @@
 import { SmartBuffer } from "smart-buffer";
-import { WebSocket } from "wss";
+import { WebSocket } from "ws";
 import { Minion } from "./Minion.js";
 import { buffers, logger } from "../utils/index.js";
 import { config } from "../config/index.js";
@@ -24,18 +24,18 @@ export default class Client {
   countInt;
   mousePackets;
   lastMouseAt;
-  constructor(wss) {
-    this.ws = wss;
+  constructor(ws) {
+    this.ws = ws;
     this.bots = [];
     this.userX = 0;
     this.userY = 0;
     this.botAi = false;
     this.server = null;
-    this.botName = "ȤÊɌØ IS GOD";
+    this.botName = "";
     this.botAmount = config.facebookBotSettings.botAmount;
     this.rQuadrant = 0;
     this.botInt = null;
-    this.playerName = "ȤÊɌØ IS GOD";
+    this.playerName = "";
     this.countInt = null;
     this.botTimeout = [];
     this.isAlive = false;
