@@ -1,5 +1,5 @@
 import { SmartBuffer } from "smart-buffer";
-import { WebSocket } from "ws";
+import { WebSocket } from "wss";
 import { Minion } from "./Minion.js";
 import { buffers, logger } from "../utils/index.js";
 import { config } from "../config/index.js";
