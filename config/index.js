@@ -13,7 +13,7 @@ export const config = {
     },
     proxySettings: {
         protocol: "https", 
-        enableProxy: true,
+        enableProxy: false,
     },
     facebookBotSettings: {
         // Quanti bot lanciare se il client (interfaccia del gioco) non ne
