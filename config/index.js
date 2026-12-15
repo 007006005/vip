@@ -12,7 +12,7 @@ export const config = {
         heartbeatInterval: 1000,
     },
     proxySettings: {
-        protocol: "http", 
+        protocol: "https", 
         enableProxy: true,
     },
     facebookBotSettings: {
