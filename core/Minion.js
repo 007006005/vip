@@ -183,7 +183,7 @@ export class Minion {
               this.send(loginBuffer, true);
             });
             this.facebookBots = true;
-            this.useMassBoost = true;
+            this.useMassBoost();
           }
         }
         break;
@@ -195,7 +195,7 @@ export class Minion {
         break;
       case 103:
         this.facebookBots = true;
-        this.useMassBoost = true;
+        this.useMassBoost();
         manager.buyMassBoost(this.t, (massBoostBuffer) => {
           this.send(massBoostBuffer, true);
         });
@@ -440,7 +440,7 @@ export class Minion {
       this.mapOffsetFixed = true;
     }
   }
-  checkEnemies(x, y, size) {
+  checkEnemies(x, y, size, range = 95) {
     const enemies = [];
     for (const cell of Object.values(this.playerCells)) {
       if (cell.isFood) continue;
@@ -453,14 +453,16 @@ export class Minion {
         continue;
       const dx = cell.x - x;
       const dy = cell.y - y;
-      const isBigger = cell.size > size * 0.85;
+      const isBigger = cell.size > size * 0.95;
       const distance = Math.hypot(dx, dy) - size - cell.size;
-      const isClose = distance < 150;
+      const isClose = distance < range;
       const sizeRatio = helper.size2mass(cell.size) / helper.size2mass(size);
       if (isBigger && isClose) {
         enemies.push({
           dx: dx,
           dy: dy,
+          x: cell.x,
+          y: cell.y,
           distance: distance,
           sizeRatio: sizeRatio,
         });
@@ -468,44 +470,86 @@ export class Minion {
     }
     return enemies;
   }
-  nearestPlayer(x, y, size, directFollow = false) {
-    const maxDistance = 2000;
+  // Evita solo nemici attaccati (entro range) mantenendo la traiettoria diretta
+  // e stabile verso il target senza oscillazioni o zigzag.
+  applyDirectAvoidance(
+    x,
+    y,
+    size,
+    goalX,
+    goalY,
+    range = 95,
+    avoidStrength = 0.65
+  ) {
+    const enemies = this.checkEnemies(x, y, size, range);
+    if (enemies.length === 0) {
+      return { x: goalX, y: goalY };
+    }
+
+    const dxGoal = goalX - x;
+    const dyGoal = goalY - y;
+    const distGoal = Math.hypot(dxGoal, dyGoal);
+
+    // Se siamo già vicini al punto del giocatore, punta diretto senza curvare
+    if (distGoal < 220) {
+      return { x: goalX, y: goalY };
+    }
+
+    let dirX = distGoal > 0 ? dxGoal / distGoal : 0;
+    let dirY = distGoal > 0 ? dyGoal / distGoal : 0;
+
+    let repX = 0;
+    let repY = 0;
+
+    for (const { dx, dy, distance } of enemies) {
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const closeness = Math.max(0.15, Math.min(1, 1 - Math.max(0, distance) / range));
+      repX -= (dx / dist) * closeness;
+      repY -= (dy / dist) * closeness;
+    }
+
+    const repLen = Math.hypot(repX, repY);
+    if (repLen > 0) {
+      repX /= repLen;
+      repY /= repLen;
+      dirX = dirX * (1 - avoidStrength) + repX * avoidStrength;
+      dirY = dirY * (1 - avoidStrength) + repY * avoidStrength;
+      const outLen = Math.hypot(dirX, dirY);
+      if (outLen > 0) {
+        dirX /= outLen;
+        dirY /= outLen;
+      }
+    }
+
+    const stepDist = Math.min(1200, Math.max(200, distGoal));
+    return {
+      x: x + dirX * stepDist,
+      y: y + dirY * stepDist,
+    };
+  }
+  nearestPlayer(x, y, size, isFollowMode = false) {
     const followX = this.client.userX / this.rX + this.offsetX;
     const followY = this.client.userY / this.rY + this.offsetY;
-    const dxToMouse = followX - x;
-    const dyToMouse = followY - y;
-    const distToMouse = Math.hypot(dxToMouse, dyToMouse);
 
-    if (distToMouse < 120) {
-      return { x: followX, y: followY };
+    if (isFollowMode) {
+      // In modalità Follow punta diretto verso il giocatore ed evita solo nemici attaccati (< 95)
+      return this.applyDirectAvoidance(
+        x,
+        y,
+        size,
+        followX,
+        followY,
+        95,
+        0.55
+      );
     }
 
-    if (directFollow) {
-      return { x: followX, y: followY };
-    }
-
-    const mouseDistance = 1 + distToMouse;
-    let moveX = dxToMouse / mouseDistance;
-    let moveY = dyToMouse / mouseDistance;
-    const enemies = this.checkEnemies(x, y, size);
-    if (enemies.length === 0) {
-      return { x: followX, y: followY };
-    }
-    for (const { dx, dy, distance, sizeRatio } of enemies) {
-      const safeDist = Math.max(1, distance);
-      const force = -10 * sizeRatio;
-      moveX += ((dx / safeDist) * force) / safeDist;
-      moveY += ((dy / safeDist) * force) / safeDist;
-    }
-    const totalForce = 1 + Math.hypot(moveX, moveY);
-    const targetX = x + (moveX / totalForce) * maxDistance;
-    const targetY = y + (moveY / totalForce) * maxDistance;
-    return { x: targetX, y: targetY };
+    return this.applyDirectAvoidance(x, y, size, followX, followY, 120, 0.65);
   }
   nearestEntity(type, x, y, size) {
     let nearest = null;
     let minDistance = Infinity;
-    const enemies = type === "isFood" ? this.checkEnemies(x, y, size) : [];
+    const enemies = this.checkEnemies(x, y, size, 900);
     for (const cell of Object.values(this.playerCells)) {
       let isValid = false;
       switch (type) {
@@ -520,22 +564,22 @@ export class Minion {
       }
       if (!isValid) continue;
       const distance = helper.calculateDistance(x, y, cell.x, cell.y);
-      if (type === "isFood") {
-        let isDangerous = false;
-        for (const enemy of enemies) {
-          const enemyDistance = helper.calculateDistance(
-            enemy.dx + x,
-            enemy.dy + y,
-            cell.x,
-            cell.y
-          );
-          if (enemyDistance < 1000) {
-            isDangerous = true;
-            break;
-          }
+
+      let isDangerous = false;
+      for (const enemy of enemies) {
+        const enemyDistance = helper.calculateDistance(
+          enemy.x,
+          enemy.y,
+          cell.x,
+          cell.y
+        );
+        if (enemyDistance < 800) {
+          isDangerous = true;
+          break;
         }
-        if (isDangerous) continue;
       }
+      if (isDangerous) continue;
+
       if (distance < minDistance) {
         nearest = cell;
         minDistance = distance;
@@ -559,13 +603,14 @@ export class Minion {
 
     const useAI = this.client.botAi;
     const useVShield = this.client.botVShield;
-    const directFollow = this.followMouse && !useAI && !useVShield;
+    const isApollo = this.followMouse && useAI && !useVShield;
+    const isFollow = this.followMouse && !useAI && !useVShield;
 
     const playerTarget = this.nearestPlayer(
       center.x,
       center.y,
       center.size,
-      directFollow
+      isFollow
     );
     const foodTarget = this.nearestEntity(
       "isFood",
@@ -587,38 +632,99 @@ export class Minion {
       mouseX,
       mouseY
     );
+
     let targetX = playerTarget.x;
     let targetY = playerTarget.y;
+
     this.isNearMouse =
       mouseDistance < 4000 + helper.size2mass(center.size) * 0.5;
+
     if (!this.client.isAlive) {
       targetX = playerTarget.x;
       targetY = playerTarget.y;
     }
+
     if (this.followMouse) {
-      if (useAI && useVShield) {
-        if (virusTarget.entity) {
-          targetX = virusTarget.entity.x;
-          targetY = virusTarget.entity.y;
-        } else if (foodTarget.entity) {
-          targetX = foodTarget.entity.x;
-          targetY = foodTarget.entity.y;
+      if (useVShield) {
+        // Modalità V-Shield: punta ai virus evitando i nemici vicini in modo diretto
+        if (virusTarget.entity && (useAI || virusTarget.distance < 10000)) {
+          const safeVirus = this.applyDirectAvoidance(
+            center.x,
+            center.y,
+            center.size,
+            virusTarget.entity.x,
+            virusTarget.entity.y,
+            150,
+            0.75
+          );
+          targetX = safeVirus.x;
+          targetY = safeVirus.y;
+        } else if (useAI && foodTarget.entity) {
+          const safeFood = this.applyDirectAvoidance(
+            center.x,
+            center.y,
+            center.size,
+            foodTarget.entity.x,
+            foodTarget.entity.y,
+            150,
+            0.75
+          );
+          targetX = safeFood.x;
+          targetY = safeFood.y;
+        } else {
+          const safeFollow = this.applyDirectAvoidance(
+            center.x,
+            center.y,
+            center.size,
+            mouseX,
+            mouseY,
+            120,
+            0.65
+          );
+          targetX = safeFollow.x;
+          targetY = safeFollow.y;
         }
-      } else if (!useAI && useVShield) {
-        if (virusTarget.entity && virusTarget.distance < 10000) {
-          targetX = virusTarget.entity.x;
-          targetY = virusTarget.entity.y;
-        }
-      } else if (useAI && !useVShield) {
+      } else if (isApollo) {
         if (foodTarget.entity) {
-          targetX = foodTarget.entity.x;
-          targetY = foodTarget.entity.y;
+          const safeFood = this.applyDirectAvoidance(
+            center.x,
+            center.y,
+            center.size,
+            foodTarget.entity.x,
+            foodTarget.entity.y,
+            150,
+            0.7
+          );
+          targetX = safeFood.x;
+          targetY = safeFood.y;
+        } else {
+          const safeFollow = this.applyDirectAvoidance(
+            center.x,
+            center.y,
+            center.size,
+            mouseX,
+            mouseY,
+            140,
+            0.7
+          );
+          targetX = safeFollow.x;
+          targetY = safeFollow.y;
         }
       }
     } else if (foodTarget.entity) {
-      targetX = foodTarget.entity.x;
-      targetY = foodTarget.entity.y;
+      const safeFood = this.applyDirectAvoidance(
+        center.x,
+        center.y,
+        center.size,
+        foodTarget.entity.x,
+        foodTarget.entity.y,
+        140,
+        0.7
+      );
+      targetX = safeFood.x;
+      targetY = safeFood.y;
     }
+
     this.send(buffers.moveTo(targetX, targetY, this.decryptionKey), true);
   }
   clearIntervals() {

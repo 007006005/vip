@@ -137,7 +137,7 @@ export default class Client {
         if (this.connectedBots < maxBots && this.bots.length < maxBots) {
           this.bots.push(new Minion(this));
         }
-      }, 50);
+      }, 80);
       this.countInt = setInterval(() => {
         this.bots = this.bots.filter((bot) => !bot.isClosed);
         const aliveBots = this.bots.filter(
@@ -152,7 +152,7 @@ export default class Client {
         this.ws?.send(
           buffers.sendBotCount(`${aliveBots}/${facebookBots}/${maxBots}`)
         );
-      }, 100);
+      }, 500);
       logger.info(`Client Starting Bots.`);
     }
   }
@@ -162,8 +162,8 @@ export default class Client {
       clearInterval(this.countInt);
       this.botTimeout.forEach((id) => clearTimeout(id));
       this.bots.forEach((bot) => bot.stop());
-      this.botInt = null;
-      this.countInt = null;
+      this.botInt = true;
+      this.countInt = true;
       this.bots.length = 0;
       this.stoppedBots = true;
       this.startedBots = false;
